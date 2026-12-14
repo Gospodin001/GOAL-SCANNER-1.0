@@ -1,3 +1,4 @@
+
 name: Extract GOAL SCANNER project
 
 on:
@@ -13,20 +14,25 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract project archive
+      - name: Find and extract project
         run: |
           mkdir -p /tmp/goal-scanner
           unzip -q GOAL_SCANNER_1_0_SOURCE.zip -d /tmp/goal-scanner
-          PROJECT_DIR=$(find /tmp/goal-scanner -type f -name README.md -not -path '*/.git/*' | head -n 1 | xargs dirname)
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "README.md not found in archive"
+
+          ROOT=$(find /tmp/goal-scanner -type f -path '*/android/settings.gradle.kts' -print -quit | sed 's#/android/settings.gradle.kts$##')
+
+          if [ -z "$ROOT" ] || [ ! -f "$ROOT/backend/app/main.py" ]; then
+            echo "Project root not found"
+            find /tmp/goal-scanner -maxdepth 5 -type f
             exit 1
           fi
-          cp -a "$PROJECT_DIR"/. .
+
+          cp -a "$ROOT"/. .
+
+      - name: Save project files
+        run: |
           git add -f -A
-          git status --short
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Add GOAL SCANNER project files"
+          git commit -m "Extract complete GOAL SCANNER project" || true
           git push
-          
