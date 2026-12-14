@@ -1,0 +1,7 @@
+[
+  "tests/test_core.py::test_filter_accepts_strictly_confirmed_adult_tier",
+  "tests/test_core.py::test_filter_rejects_missing_bookmaker",
+  "tests/test_core.py::test_filter_rejects_youth_and_unknown_tier",
+  "tests/test_core.py::test_math_functions_are_bounded",
+  "tests/test_core.py::test_sort_country_then_kickoff"
+]
