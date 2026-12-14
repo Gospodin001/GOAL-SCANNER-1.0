@@ -14,7 +14,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find and extract project
+      - name: Extract project
         run: |
           mkdir -p /tmp/goal-scanner
           unzip -q GOAL_SCANNER_1_0_SOURCE.zip -d /tmp/goal-scanner
@@ -23,16 +23,22 @@ jobs:
 
           if [ -z "$ROOT" ] || [ ! -f "$ROOT/backend/app/main.py" ]; then
             echo "Project root not found"
-            find /tmp/goal-scanner -maxdepth 5 -type f
             exit 1
           fi
 
           cp -a "$ROOT"/. .
+
+      - name: Clean temporary files
+        run: |
+          rm -f .github/workflows/android.yml
+          find . -type d \( -name __pycache__ -o -name .pytest_cache \) -prune -exec rm -rf {} +
+          find . -type f -name "*.pyc" -delete
 
       - name: Save project files
         run: |
           git add -f -A
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Extract complete GOAL SCANNER project" || true
+          git commit -m "Add GOAL SCANNER project"
           git push
+          
