@@ -1,0 +1,35 @@
+name: Extract GOAL SCANNER project
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Extract project archive
+        run: |
+          mkdir -p /tmp/goal-scanner
+          unzip -q GOAL_SCANNER_1_0_SOURCE.zip -d /tmp/goal-scanner
+          PROJECT_DIR=$(find /tmp/goal-scanner -maxdepth 4 -type f -name README.md -printf '%h\n' | head -n 1)
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "Project folder not found"
+            exit 1
+          fi
+          cp -R "$PROJECT_DIR"/. .
+          rm GOAL_SCANNER_1_0_SOURCE.zip
+
+      - name: Save project files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Extract GOAL SCANNER project"
+          git push
+          
