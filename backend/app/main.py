@@ -4,9 +4,11 @@ from dotenv import load_dotenv
 from .schemas import Event, ScanResponse
 from .providers import get_events, SPORTS
 from .filters import is_eligible_event, sort_events
+from .accuracy import router as accuracy_router
 
 load_dotenv()
-app = FastAPI(title="GOAL SCANNER API", version="1.0.0", description="Sports fixtures scanner with explicit data provenance")
+app = FastAPI(title="GOAL SCANNER API", version="1.1.0", description="Sports fixtures scanner with prediction accuracy ledger")
+app.include_router(accuracy_router)
 
 @app.get("/health")
 async def health():

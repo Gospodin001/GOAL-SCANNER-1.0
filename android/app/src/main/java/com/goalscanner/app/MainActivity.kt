@@ -47,6 +47,10 @@ fun GoalScannerScreen() {
     var message by remember { mutableStateOf("Нажмите «Обновить», чтобы загрузить расписание.") }
     var loading by remember { mutableStateOf(false) }
     var providerInfo by remember { mutableStateOf("Источники ещё не проверены") }
+    var accuracyOpen by remember { mutableStateOf(false) }
+    var accuracyLoading by remember { mutableStateOf(false) }
+    var accuracySummary by remember { mutableStateOf<JSONObject?>(null) }
+    var accuracyError by remember { mutableStateOf("") }
     val sports = listOf("football" to "Футбол", "hockey" to "Хоккей", "basketball" to "Баскетбол", "handball" to "Гандбол")
     val scope = rememberCoroutineScope()
 
@@ -57,6 +61,24 @@ fun GoalScannerScreen() {
                     Text("GOAL SCANNER", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black)
                     Text("SPORTS INTELLIGENCE  •  BETA", color = Muted, fontSize = 10.sp, letterSpacing = 1.4.sp)
                 }
+                TextButton(onClick = {
+                    accuracyOpen = true
+                    accuracyLoading = true
+                    accuracyError = ""
+                    scope.launch {
+                        try {
+                            val data = withContext(Dispatchers.IO) {
+                                val url = baseUrl.trimEnd('/') + "/api/v1/accuracy/summary?sport=" + sport + "&window=20"
+                                val req = Request.Builder().url(url).build()
+                                val body = OkHttpClient().newCall(req).execute().use { it.body?.string() ?: "{}" }
+                                JSONObject(body)
+                            }
+                            accuracySummary = data
+                        } catch (e: Exception) {
+                            accuracyError = "Не удалось загрузить статистику: " + (e.message ?: "ошибка сети")
+                        } finally { accuracyLoading = false }
+                    }
+                }) { Text("ТОЧНОСТЬ", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                 Surface(color = Color(0xFF1E3326), shape = RoundedCornerShape(20.dp)) {
                     Text("● LIVE DATA", color = Green, modifier = Modifier.padding(horizontal=11.dp, vertical=7.dp), fontSize=10.sp)
                 }
@@ -137,6 +159,36 @@ fun GoalScannerScreen() {
             }
             Spacer(Modifier.height(6.dp))
             Text("Без подтверждённых данных прогнозы и коэффициенты не показываются.", color=Muted, fontSize=10.sp)
+        }
+        if (accuracyOpen) {
+            val data = accuracySummary
+            AlertDialog(
+                onDismissRequest = { accuracyOpen = false },
+                containerColor = Panel,
+                title = { Text("ТОЧНОСТЬ ПРОГНОЗОВ", color = Color.White, fontWeight = FontWeight.Black) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("Вид спорта: " + sports.first { it.first == sport }.second, color = Green)
+                        when {
+                            accuracyLoading -> Text("Загружаем статистику…", color = Muted)
+                            accuracyError.isNotBlank() -> Text(accuracyError, color = Color(0xFFFF8A80))
+                            data == null -> Text("Статистика пока недоступна.", color = Muted)
+                            else -> {
+                                val pct = if (data.isNull("winner_accuracy_pct")) "—" else data.optDouble("winner_accuracy_pct").toString() + "%"
+                                val l6 = data.optJSONObject("last_6")
+                                val l6pct = if (l6 == null || l6.isNull("accuracy_pct")) "—" else l6.optDouble("accuracy_pct").toString() + "%"
+                                Text("Последние 6: " + (l6?.optInt("correct") ?: 0) + "/" + (l6?.optInt("settled") ?: 0) + " • " + l6pct, color = Color.White)
+                                Text("Последние 20: " + data.optInt("winner_correct") + "/" + data.optInt("settled") + " • " + pct, color = Color.White)
+                                Text("Текущая серия верных: " + data.optInt("current_correct_streak"), color = Green)
+                                Text("Точность тоталов: " + (if (data.isNull("totals_accuracy_pct")) "—" else data.optDouble("totals_accuracy_pct").toString() + "%"), color = Color.White)
+                                Text("Зафиксировано прогнозов: " + data.optInt("recorded") + "; ожидают результата: " + data.optInt("pending"), color = Muted)
+                                Text("Показатель рассчитывается только по сохранённым прогнозам с подтверждённым итоговым счётом.", color = Muted, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { accuracyOpen = false }) { Text("ЗАКРЫТЬ", color = Green) } }
+            )
         }
     }
 }
