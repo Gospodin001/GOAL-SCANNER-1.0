@@ -63,8 +63,6 @@ def winner(home, away):
 def save_prediction(item: PredictionIn):
     if abs(item.p_home + item.p_draw + item.p_away - 1.0) > 0.015:
         raise HTTPException(422, "Вероятности П1/Х/П2 должны в сумме составлять 100%.")
-    if item.sport in {"hockey", "basketball"} and item.p_draw > 0.0001:
-        raise HTTPException(422, "Для этого формата ничья должна быть 0%; используйте исход с учётом правил спорта.")
     db = connect()
     try:
         cur = db.execute("""
