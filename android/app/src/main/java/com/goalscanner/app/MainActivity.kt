@@ -144,7 +144,7 @@ private fun isAdultCompetition(event: JSONObject, league: String, home: String, 
         "women", "woman", "female", "ladies", "girls", "youth", "junior",
         "academy", "reserve", " u17", " u18", " u19", " u20", " u21", " u23",
         "under-17", "under-18", "under-19", "under-20", "under-21", "under-23",
-        "wfc", " ii", " b team", " b-team", "u-17", "u-18", "u-19", "u-20", "u-21", "u-23",
+        "wfc", " b team", " b-team", "u-17", "u-18", "u-19", "u-20", "u-21", "u-23",
         "жен", "дев", "молод", "юниор", "резерв", "академ", "до 17", "до 18", "до 19", "до 20", "до 21", "до 23"
     )
     return blocked.none { text.contains(it) }
