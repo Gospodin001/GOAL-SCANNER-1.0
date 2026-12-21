@@ -150,6 +150,10 @@ private fun isAdultCompetition(event: JSONObject, league: String, home: String, 
     return blocked.none { text.contains(it) }
 }
 
+private fun isStillUpcoming(value: String): Boolean {
+    return runCatching { java.time.Instant.parse(value).isAfter(java.time.Instant.now()) }.getOrDefault(false)
+}
+
 private fun localKickoff(value: String): String {
     return try {
         val instant = java.time.Instant.parse(value)
@@ -301,12 +305,14 @@ private fun GoalScannerScreen() {
             .distinct().sortedBy { it.lowercase() }
     }
     val visible = fixtures.filter {
-        (selectedSport == "all" || it.sport == selectedSport) &&
+        isStillUpcoming(it.kickoff) &&
+            (selectedSport == "all" || it.sport == selectedSport) &&
             (selectedCountry == "Все страны" || it.country == selectedCountry) &&
             (!onlyHigh || (analyses[it.id]?.mainProbability ?: 0) >= 70)
     }
     val highCount = fixtures.count {
-        (selectedSport == "all" || it.sport == selectedSport) &&
+        isStillUpcoming(it.kickoff) &&
+            (selectedSport == "all" || it.sport == selectedSport) &&
             (selectedCountry == "Все страны" || it.country == selectedCountry) &&
             (analyses[it.id]?.mainProbability ?: 0) >= 70
     }
