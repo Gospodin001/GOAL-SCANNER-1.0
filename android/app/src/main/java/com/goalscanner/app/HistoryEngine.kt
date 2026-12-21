@@ -173,14 +173,14 @@ internal object HistoryEngine {
             .sortedByDescending { it.kickoff }
 
     private fun hot(team: String, s: String, data: List<HistoricalMatch>): Int? {
-        val rows = teamGames(team, s, data).filter { it.modelPick.isNotBlank() }.take(6)
-        if (rows.size < 6) return null
+        val rows = teamGames(team, s, data).take(6)
+        if (rows.size < 6 || rows.any { it.modelPick.isBlank() }) return null
         return rows.count { m ->
             val pick = m.modelPick
             val predicted = when {
-                pick in listOf("home", "1", "h") -> "home"
-                pick in listOf("away", "2", "a") -> "away"
-                pick in listOf("draw", "x", "d") -> "draw"
+                pick in listOf("home", "home win", "1", "h") || pick.contains("home win") -> "home"
+                pick in listOf("away", "away win", "2", "a") || pick.contains("away win") -> "away"
+                pick in listOf("draw", "tie", "x", "d") || pick.contains("draw") -> "draw"
                 norm(m.home) == pick -> "home"
                 norm(m.away) == pick -> "away"
                 else -> "unknown"
