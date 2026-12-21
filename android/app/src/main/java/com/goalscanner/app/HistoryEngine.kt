@@ -4,6 +4,8 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -29,6 +31,18 @@ internal data class HistoryAnalysis(
     val mainProbability: Int, val homeGames: Int, val awayGames: Int, val h2hGames: Int,
     val h2hOverRate: Int?, val homeHot: Int?, val awayHot: Int?, val reliable: Boolean
 )
+
+internal object ApiRequestGate {
+    private val mutex = Mutex()
+    private var lastRequestAt = 0L
+    suspend fun <T> run(block: suspend () -> T): T = mutex.withLock {
+        val wait = 5100L - (System.currentTimeMillis() - lastRequestAt)
+        if (lastRequestAt > 0L && wait > 0L) delay(wait)
+        val result = block()
+        lastRequestAt = System.currentTimeMillis()
+        result
+    }
+}
 
 internal object HistoryEngine {
     private const val PREFS = "goal_scanner_cache"
@@ -101,7 +115,7 @@ internal object HistoryEngine {
 
     fun read(context: Context): List<HistoricalMatch> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val today = LocalDate.now()
+        val today = LocalDate.now(java.time.ZoneId.of("America/New_York"))
         val all = mutableListOf<HistoricalMatch>()
         for (i in 1..DAYS) {
             val key = PREFIX + today.minusDays(i.toLong()).format(DateTimeFormatter.BASIC_ISO_DATE)
@@ -115,7 +129,7 @@ internal object HistoryEngine {
 
     suspend fun sync(context: Context, progress: (Int, Int) -> Unit): List<HistoricalMatch> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val today = LocalDate.now()
+        val today = LocalDate.now(java.time.ZoneId.of("America/New_York"))
         var completed = 0
         for (i in 1..DAYS) {
             val day = today.minusDays(i.toLong())
@@ -125,15 +139,16 @@ internal object HistoryEngine {
                 progress(completed, DAYS)
                 continue
             }
-            delay(5100L)
             try {
                 val url = API + "?sport=all&date=" + day.format(DateTimeFormatter.ISO_LOCAL_DATE) +
                     "&status=finished&limit=250"
                 val req = Request.Builder().url(url).header("User-Agent", "GOAL-SCANNER-OVER/2.1").build()
-                val payload = withContext(Dispatchers.IO) {
-                    client.newCall(req).execute().use { r ->
-                        if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
-                        JSONObject(r.body?.string() ?: "{}")
+                val payload = ApiRequestGate.run {
+                    withContext(Dispatchers.IO) {
+                        client.newCall(req).execute().use { r ->
+                            if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
+                            JSONObject(r.body?.string() ?: "{}")
+                        }
                     }
                 }
                 val rows = payload.optJSONArray("matches") ?: payload.optJSONArray("events") ?: JSONArray()
@@ -223,8 +238,15 @@ internal object HistoryEngine {
         val mainProb = ps.firstOrNull { it.first == main }?.second ?: 0
         val h2hRate = if (h2h.isEmpty()) null else
             (h2h.count { it.total > main }.toDouble() / h2h.size * 100).toInt()
-        val gap = ps.maxOf { it.second } - ps.minOf { it.second }
+        val mainZ = ((mu - (main + 0.5)) / sigma(sport)).coerceIn(-30.0, 30.0)
+        val pTotalMain = 1.0 / (1.0 + exp(-mainZ))
+        val homeRateMain = h.games.count { it.total > main }.toDouble() / h.games.size
+        val awayRateMain = a.games.count { it.total > main }.toDouble() / a.games.size
+        val teamRateMain = (homeRateMain + awayRateMain) / 2.0
+        val h2hRateMain = if (h2h.isEmpty()) teamRateMain else h2h.count { it.total > main }.toDouble() / h2h.size
+        val pHistoryMain = if (h2h.isEmpty()) teamRateMain else 0.80 * teamRateMain + 0.20 * h2hRateMain
+        val reliable = kotlin.math.abs(pTotalMain - pHistoryMain) <= 0.20
         return HistoryAnalysis(mu, ps, mainProb, h.games.size, a.games.size, h2h.size,
-            h2hRate, hot(home, sport, data), hot(away, sport, data), gap <= 50)
+            h2hRate, hot(home, sport, data), hot(away, sport, data), reliable)
     }
 }
