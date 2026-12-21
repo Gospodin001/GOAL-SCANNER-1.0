@@ -134,10 +134,10 @@ private fun expectedTotal(event: JSONObject): Double? {
 private fun sportKey(event: JSONObject): String? {
     val raw = (event.opt("sport")?.toString() ?: event.opt("sport_slug")?.toString() ?: "").lowercase()
     return when (raw) {
-        "soccer", "football" -> "football"
-        "hockey", "ice hockey" -> "hockey"
-        "basketball" -> "basketball"
-        "handball" -> "handball"
+        "soccer", "football", "4" -> "football"
+        "hockey", "ice hockey", "3" -> "hockey"
+        "basketball", "2" -> "basketball"
+        "handball", "19" -> "handball"
         else -> null
     }
 }
