@@ -53,6 +53,7 @@ internal object HistoryEngine {
     private const val PREFIX = "history_day_"
     private const val API = "https://live2sport.com/api/v1/matches"
     private const val DAYS = 30
+    private val sportSlugs = listOf("soccer", "hockey", "basketball", "handball")
     private val client = OkHttpClient.Builder().callTimeout(java.time.Duration.ofSeconds(25)).build()
 
     private fun number(o: JSONObject, vararg keys: String): Double? {
@@ -122,10 +123,12 @@ internal object HistoryEngine {
         val today = LocalDate.now(java.time.ZoneId.of("America/New_York"))
         val all = mutableListOf<HistoricalMatch>()
         for (i in 1..DAYS) {
-            val key = PREFIX + today.minusDays(i.toLong()).format(DateTimeFormatter.BASIC_ISO_DATE)
-            val raw = prefs.getString(key, null) ?: continue
-            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: continue
-            for (j in 0 until arr.length()) parse(arr.optJSONObject(j) ?: continue)?.let(all::add)
+            val dayKey = today.minusDays(i.toLong()).format(DateTimeFormatter.BASIC_ISO_DATE)
+            for (slug in sportSlugs) {
+                val raw = prefs.getString(PREFIX + dayKey + "_" + slug, null) ?: continue
+                val arr = runCatching { JSONArray(raw) }.getOrNull() ?: continue
+                for (j in 0 until arr.length()) parse(arr.optJSONObject(j) ?: continue)?.let(all::add)
+            }
         }
         return all.distinctBy { "${it.sport}|${it.kickoff}|${it.home}|${it.away}" }
             .sortedByDescending { it.kickoff }
@@ -135,32 +138,36 @@ internal object HistoryEngine {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val today = LocalDate.now(java.time.ZoneId.of("America/New_York"))
         var completed = 0
+        val totalRequests = DAYS * sportSlugs.size
         for (i in 1..DAYS) {
             val day = today.minusDays(i.toLong())
-            val key = PREFIX + day.format(DateTimeFormatter.BASIC_ISO_DATE)
-            if (prefs.contains(key)) {
-                completed++
-                progress(completed, DAYS)
-                continue
-            }
-            try {
-                val url = API + "?sport=all&date=" + day.format(DateTimeFormatter.ISO_LOCAL_DATE) +
-                    "&status=finished&limit=250"
-                val req = Request.Builder().url(url).header("User-Agent", "GOAL-SCANNER-OVER/2.1").build()
-                val payload = ApiRequestGate.run {
-                    withContext(Dispatchers.IO) {
-                        client.newCall(req).execute().use { r ->
-                            if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
-                            JSONObject(r.body?.string() ?: "{}")
+            val dayKey = day.format(DateTimeFormatter.BASIC_ISO_DATE)
+            for (slug in sportSlugs) {
+                val key = PREFIX + dayKey + "_" + slug
+                if (prefs.contains(key)) {
+                    completed++
+                    progress(completed, totalRequests)
+                    continue
+                }
+                try {
+                    val url = API + "?sport=" + slug + "&date=" + day.format(DateTimeFormatter.ISO_LOCAL_DATE) +
+                        "&status=finished&limit=250"
+                    val req = Request.Builder().url(url).header("User-Agent", "GOAL-SCANNER-OVER/2.1").build()
+                    val payload = ApiRequestGate.run {
+                        withContext(Dispatchers.IO) {
+                            client.newCall(req).execute().use { r ->
+                                if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
+                                JSONObject(r.body?.string() ?: "{}")
+                            }
                         }
                     }
+                    val rows = payload.optJSONArray("matches") ?: payload.optJSONArray("events") ?: JSONArray()
+                    prefs.edit().putString(key, rows.toString()).apply()
+                    completed++
+                    progress(completed, totalRequests)
+                } catch (_: Exception) {
+                    break
                 }
-                val rows = payload.optJSONArray("matches") ?: payload.optJSONArray("events") ?: JSONArray()
-                prefs.edit().putString(key, rows.toString()).apply()
-                completed++
-                progress(completed, DAYS)
-            } catch (_: Exception) {
-                break
             }
         }
         prefs.edit().putLong("history_last_sync", System.currentTimeMillis()).apply()
