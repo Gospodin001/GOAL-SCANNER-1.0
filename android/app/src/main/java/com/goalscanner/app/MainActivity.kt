@@ -56,9 +56,6 @@ private data class Fixture(
     val expectedTotal: Double?,
     val probabilities: List<LineProbability>
 ) {
-    val mainProbability: Int
-        get() = probabilities.firstOrNull { it.line == mainLine(sport) }?.probability ?: 0
-    val high: Boolean get() = expectedTotal != null && mainProbability >= 70
 }
 
 private fun mainLine(sport: String): Double = when (sport) {
@@ -182,9 +179,7 @@ private fun parseFixtures(array: JSONArray): List<Fixture> {
         val kickoff = e.optString("kickoff_utc", e.optString("start_time", ""))
         if (kickoff.isBlank()) continue
         val total = expectedTotal(e)
-        val probs = if (total == null) emptyList() else lines(sport).map {
-            LineProbability(it, overProbability(total, it, sport))
-        }
+        val probs = emptyList<LineProbability>()
         result.add(
             Fixture(
                 id = e.optString("id", sport + "_" + kickoff + "_" + home + "_" + away),
@@ -259,6 +254,8 @@ private fun GoalScannerScreen() {
     var stale by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Подключаем спортивные данные…") }
     var lastUpdated by remember { mutableStateOf("") }
+    var history by remember { mutableStateOf(emptyList<HistoricalMatch>()) }
+    var historyProgress by remember { mutableStateOf("История ещё не загружена") }
 
     val runScan: suspend () -> Unit = {
         loading = true
@@ -283,10 +280,30 @@ private fun GoalScannerScreen() {
         }
     }
 
-    LaunchedEffect(Unit) { runScan() }
+    LaunchedEffect(Unit) {
+        runScan()
+        history = HistoryEngine.read(context)
+        launch {
+            history = HistoryEngine.sync(context) { done, total ->
+                historyProgress = "История: $done/$total дней"
+            }
+            historyProgress = "История загружена: ${history.size} матчей"
+        }
+    }
 
-    val visible = fixtures.filter { (selectedSport == "all" || it.sport == selectedSport) && (!onlyHigh || it.high) }
-    val highCount = fixtures.count { (selectedSport == "all" || it.sport == selectedSport) && it.high }
+    val analyses = remember(fixtures, history) {
+        fixtures.associate { f ->
+            f.id to HistoryEngine.analyze(f.sport, f.league, f.home, f.away, history)
+        }
+    }
+    val visible = fixtures.filter {
+        (selectedSport == "all" || it.sport == selectedSport) &&
+            (!onlyHigh || (analyses[it.id]?.mainProbability ?: 0) >= 70)
+    }
+    val highCount = fixtures.count {
+        (selectedSport == "all" || it.sport == selectedSport) &&
+            (analyses[it.id]?.mainProbability ?: 0) >= 70
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Green, background = Bg, surface = Panel)) {
         Column(Modifier.fillMaxSize().background(Bg).padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -337,6 +354,7 @@ private fun GoalScannerScreen() {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), color = Green)
             }
             Text(message, color = if (stale) Amber else Muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp))
+            Text(historyProgress, color = Muted, fontSize = 10.sp, modifier = Modifier.padding(bottom = 7.dp))
             Text("ПРЕДСТОЯЩИЕ МАТЧИ", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             if (visible.isEmpty() && !loading) {
@@ -346,7 +364,7 @@ private fun GoalScannerScreen() {
                 }
             }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.weight(1f)) {
-                items(visible, key = { it.id }) { fixture -> MatchCard(fixture) }
+                items(visible, key = { it.id }) { fixture -> MatchCard(fixture, analyses[fixture.id]) }
             }
             Spacer(Modifier.height(6.dp))
             Text(
@@ -380,7 +398,7 @@ private fun Metric(label: String, value: String, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun MatchCard(fixture: Fixture) {
+private fun MatchCard(fixture: Fixture, analysis: HistoryAnalysis?) {
     val sportLabel = when (fixture.sport) {
         "football" -> "⚽ ФУТБОЛ"
         "hockey" -> "🏒 ХОККЕЙ"
@@ -392,7 +410,7 @@ private fun MatchCard(fixture: Fixture) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(sportLabel + "  •  " + (fixture.country.ifBlank { fixture.league }), color = Green, fontSize = 10.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                if (fixture.high) {
+                if ((analysis?.mainProbability ?: 0) >= 70) {
                     Surface(color = Color(0xFF1D4734), shape = RoundedCornerShape(8.dp)) {
                         Text("HIGH", color = Green, fontSize = 9.sp, fontWeight = FontWeight.Black,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
@@ -404,28 +422,44 @@ private fun MatchCard(fixture: Fixture) {
             Text(fixture.league + "  •  " + localKickoff(fixture.kickoff) + "  •  вес лиги " + fixture.tier,
                 color = Muted, fontSize = 10.sp)
             Spacer(Modifier.height(8.dp))
-            if (fixture.expectedTotal == null || fixture.probabilities.isEmpty()) {
-                Text("Прогнозный счёт отсутствует — вероятность ТБ не рассчитывается.", color = Amber, fontSize = 11.sp)
+            if (analysis == null) {
+                val providerText = fixture.expectedTotal?.let {
+                    "Прогнозный тотал источника: " + String.format(java.util.Locale.US, "%.1f", it) + ". "
+                } ?: ""
+                Text(providerText + "Недостаточно истории для независимой оценки (нужно минимум 5 игр каждой команды).",
+                    color = Amber, fontSize = 11.sp)
             } else {
-                Text("Ожидаемый тотал по прогнозному счёту провайдера: " +
-                    String.format(java.util.Locale.US, "%.1f", fixture.expectedTotal),
+                Text("Расчётный тотал по форме команд: " +
+                    String.format(java.util.Locale.US, "%.1f", analysis.expectedTotal),
                     color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("Выборка: ${analysis.homeGames} игр хозяев • ${analysis.awayGames} игр гостей • H2H: ${analysis.h2hGames}",
+                    color = Muted, fontSize = 9.sp)
                 Spacer(Modifier.height(5.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    fixture.probabilities.forEach { p ->
-                        val emphasized = p.line == mainLine(fixture.sport)
+                    analysis.probabilities.forEach { p ->
+                        val emphasized = p.first == mainLine(fixture.sport)
                         Surface(
                             color = if (emphasized) Color(0xFF1D4734) else Color(0xFF202C39),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("ТБ " + p.line, color = if (emphasized) Green else Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                Text(p.probability.toString() + "%", color = if (p.probability >= 70) Green else Muted,
+                                Text("ТБ " + p.first, color = if (emphasized) Green else Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text(p.second.toString() + "%", color = if (p.second >= 70) Green else Muted,
                                     fontSize = 12.sp, fontWeight = FontWeight.Black)
                             }
                         }
                     }
+                }
+                Spacer(Modifier.height(6.dp))
+                val h2hText = analysis.h2hOverRate?.let { "H2H ТБ ${mainLine(fixture.sport)}: ${it}%" } ?: "H2H: мало данных"
+                val hotText = buildList {
+                    if (analysis.homeHot != null) add("${fixture.home}: Hot Trend ${analysis.homeHot}/6")
+                    if (analysis.awayHot != null) add("${fixture.away}: Hot Trend ${analysis.awayHot}/6")
+                }.joinToString(" • ").ifBlank { "Hot Trend: нет 6 проверяемых прогнозов" }
+                Text(h2hText + " • " + hotText, color = if (analysis.homeHot == 6 || analysis.awayHot == 6) Green else Muted, fontSize = 9.sp)
+                if (!analysis.reliable) {
+                    Text("Компоненты модели заметно расходятся — надёжность снижена.", color = Amber, fontSize = 9.sp)
                 }
             }
         }
