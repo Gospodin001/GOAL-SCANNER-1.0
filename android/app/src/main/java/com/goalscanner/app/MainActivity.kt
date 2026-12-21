@@ -204,7 +204,6 @@ private suspend fun loadFixtures(context: Context): Pair<List<Fixture>, Boolean>
     val start = LocalDate.now(ZoneId.of("America/New_York"))
     try {
         for (day in 0..3) {
-            if (day > 0) delay(5100L)
             val date = start.plusDays(day.toLong()).format(DateTimeFormatter.ISO_LOCAL_DATE)
             val url = API + "?sport=all&date=" + date + "&status=prematch&limit=250"
             val request = Request.Builder().url(url).header("User-Agent", "GOAL-SCANNER-OVER/2.0").build()
@@ -286,10 +285,12 @@ private fun GoalScannerScreen() {
         runScan()
         history = HistoryEngine.read(context)
         launch {
+            var completedDays = 0
             history = HistoryEngine.sync(context) { done, total ->
+                completedDays = done
                 historyProgress = "История: $done/$total дней"
             }
-            historyProgress = "История загружена: ${history.size} матчей"
+            historyProgress = "История: $completedDays/30 дней • ${history.size} матчей"
         }
     }
 
