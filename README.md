@@ -1,34 +1,29 @@
-# GOAL SCANNER
+# GOAL SCANNER OVER 2.0
 
-Android (Kotlin + Jetpack Compose) + FastAPI backend. This is a runnable starter project, not a hosted service.
+Android application for automatically screening upcoming matches for Over (ТБ) totals.
 
 ## Included in this build
-- Russian Android interface; team names are shown as supplied by providers.
-- Football, hockey, basketball and handball filters.
-- Adult competition filter: excludes obvious women/youth/reserve labels and requires a known tier 1–3.
-- Country A–Я / kickoff sorting.
-- HIGH-only toggle.
-- Poisson totals baseline for football/hockey and normal approximation for basketball/handball.
-- Transparent provider status and no fabricated odds, xG, fixtures or probabilities.
-- Live2Sport adapter is opt-in and disabled by default until its current API terms and response coverage are verified.
-- football-data.org adapter is opt-in and requires a user-provided token; it supplies football competition fixtures only and does not verify bookmakers or Flashscore/AiScore.
+- Four sports only: football, ice hockey, basketball and handball.
+- No server address field and no user API key.
+- Reads the public Live2Sport API directly from Android.
+- Loads the current day and the next three calendar days.
+- Filters obvious women's, youth, reserve and academy competitions and keeps only provider records with league tier 1–3.
+- Shows provider forecast total and preliminary Over probabilities at sport-specific reference lines.
+- HIGH toggle uses a 70% model threshold; it is explicitly labelled preliminary and is not historically calibrated.
+- Local cache is shown with a stale-data warning when a fresh request fails.
+- No invented fixtures, bookmaker total odds or expected value.
 
-## Backend
-Python 3.11+
-```bash
-cd backend
-python -m venv .venv
-# activate the environment
-pip install -r requirements.txt
-cp .env.example .env
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-Open `/health`, `/api/v1/sports`, `/api/v1/scan?sport=football`.
+## Data source and limits
+Live2Sport public API: https://live2sport.com/sports-api.php
 
-Set `FOOTBALL_DATA_TOKEN` only if you have a token and have reviewed the provider's current terms. Set `FOOTBALL_DATA_ENABLED=true` to enable that adapter. Set `LIVE2SPORT_ENABLED=true` only after independently verifying the current API endpoint, terms, rate limits and coverage. The adapter reports provider status; it never claims cross-source or bookmaker confirmation.
+The provider documents a free personal/research feed without an API key, a rolling date window and a rate limit of one request every five seconds. The app makes four sequential requests (one per calendar day), so a full scan can take about 16 seconds. The provider's current terms and limits may change.
+
+The feed's forecast is the provider's model output. The app derives preliminary Over-line estimates from its predicted score; this is not a validated probability model. Historical team form, head-to-head calibration and bookmaker Over odds are not included in this build. Do not treat HIGH as a guarantee or as a verified 70% hit rate.
+
+## Build APK
+GitHub Actions workflow: .github/workflows/android.yml
+
+Run the workflow manually or push a change under android/. Download the GOAL-SCANNER-1.0-debug-APK artifact after a successful run.
 
 ## Android
-Open the `android` directory in Android Studio and let Gradle sync. The app defaults to `http://10.0.2.2:8000` (Android emulator -> host computer). For a physical phone, replace this with your computer's LAN IP and ensure both devices share Wi-Fi.
-
-## Important data limitations
-No included source confirms the same fixture simultaneously on AiScore, Flashscore and Fonbet/Winline/Betcity. The app labels data as unverified unless explicit provider evidence is returned. It does not scrape sites or invent odds. HIGH is a display filter for model confidence only; the baseline is not calibrated and therefore does not currently generate HIGH picks.
+Open the android directory in Android Studio. The app uses Android's internet permission and makes HTTPS requests directly to the provider. No separate backend is required.
