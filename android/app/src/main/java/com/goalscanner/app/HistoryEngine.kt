@@ -38,9 +38,11 @@ internal object ApiRequestGate {
     suspend fun <T> run(block: suspend () -> T): T = mutex.withLock {
         val wait = 5100L - (System.currentTimeMillis() - lastRequestAt)
         if (lastRequestAt > 0L && wait > 0L) delay(wait)
-        val result = block()
-        lastRequestAt = System.currentTimeMillis()
-        result
+        try {
+            block()
+        } finally {
+            lastRequestAt = System.currentTimeMillis()
+        }
     }
 }
 
