@@ -139,7 +139,7 @@ internal object HistoryEngine {
         val today = LocalDate.now(java.time.ZoneId.of("America/New_York"))
         var completed = 0
         val totalRequests = DAYS * sportSlugs.size
-        for (i in 1..DAYS) {
+        outer@ for (i in 1..DAYS) {
             val day = today.minusDays(i.toLong())
             val dayKey = day.format(DateTimeFormatter.BASIC_ISO_DATE)
             for (slug in sportSlugs) {
@@ -166,7 +166,7 @@ internal object HistoryEngine {
                     completed++
                     progress(completed, totalRequests)
                 } catch (_: Exception) {
-                    break
+                    break@outer
                 }
             }
         }
