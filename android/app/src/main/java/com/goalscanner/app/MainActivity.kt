@@ -52,7 +52,7 @@ private data class Fixture(
     val home: String,
     val away: String,
     val kickoff: String,
-    val tier: Int,
+    val tier: String,
     val expectedTotal: Double?,
     val probabilities: List<LineProbability>
 ) {
@@ -132,13 +132,12 @@ private fun expectedTotal(event: JSONObject): Double? {
 }
 
 private fun sportKey(event: JSONObject): String? {
-    val raw = (event.opt("sport")?.toString() ?: event.opt("sport_slug")?.toString()
-        ?: event.opt("sport_id")?.toString() ?: "").lowercase()
+    val raw = (event.opt("sport")?.toString() ?: event.opt("sport_slug")?.toString() ?: "").lowercase()
     return when (raw) {
-        "soccer", "football", "4" -> "football"
-        "hockey", "ice hockey", "3" -> "hockey"
-        "basketball", "2" -> "basketball"
-        "handball", "19" -> "handball"
+        "soccer", "football" -> "football"
+        "hockey", "ice hockey" -> "hockey"
+        "basketball" -> "basketball"
+        "handball" -> "handball"
         else -> null
     }
 }
@@ -164,9 +163,9 @@ private fun parseFixtures(array: JSONArray): List<Fixture> {
         val league = e.optString("league", e.optString("competition", "Соревнование")).trim()
         val country = e.optString("country", "").trim()
         if (home.isBlank() || away.isBlank() || !isAdultCompetition(e, league, home, away)) continue
-        val tierText = e.optString("league_tier", "")
-        val tier = Regex("""\d+""").find(tierText)?.value?.toIntOrNull() ?: e.optInt("league_tier", -1)
-        if (tier !in 1..3) continue
+        // league_tier is the provider's internal competition weight, not a division number.
+        // Never filter leagues by this field: doing so silently drops valid competitions.
+        val tier = e.optString("league_tier", "—").ifBlank { "—" }
         val kickoff = e.optString("kickoff_utc", e.optString("start_time", ""))
         if (kickoff.isBlank()) continue
         val total = expectedTotal(e)
@@ -389,7 +388,7 @@ private fun MatchCard(fixture: Fixture) {
             }
             Spacer(Modifier.height(5.dp))
             Text(fixture.home + "  —  " + fixture.away, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(fixture.league + "  •  " + fixture.kickoff.replace("T", " ").take(16) + " UTC  •  уровень " + fixture.tier,
+            Text(fixture.league + "  •  " + fixture.kickoff.replace("T", " ").take(16) + " UTC  •  вес лиги " + fixture.tier,
                 color = Muted, fontSize = 10.sp)
             Spacer(Modifier.height(8.dp))
             if (fixture.expectedTotal == null || fixture.probabilities.isEmpty()) {
