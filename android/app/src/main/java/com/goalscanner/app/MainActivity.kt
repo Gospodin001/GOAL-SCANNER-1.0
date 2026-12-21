@@ -52,7 +52,6 @@ private data class Fixture(
     val home: String,
     val away: String,
     val kickoff: String,
-    val tier: String,
     val expectedTotal: Double?,
     val probabilities: List<LineProbability>
 ) {
@@ -173,9 +172,6 @@ private fun parseFixtures(array: JSONArray): List<Fixture> {
         val league = e.optString("league", e.optString("competition", "Соревнование")).trim()
         val country = e.optString("country", "").trim()
         if (home.isBlank() || away.isBlank() || !isAdultCompetition(e, league, home, away)) continue
-        // league_tier is the provider's internal competition weight, not a division number.
-        // Never filter leagues by this field: doing so silently drops valid competitions.
-        val tier = e.optString("league_tier", "—").ifBlank { "—" }
         val kickoff = e.optString("kickoff_utc", e.optString("start_time", ""))
         if (kickoff.isBlank()) continue
         val total = expectedTotal(e)
@@ -189,7 +185,6 @@ private fun parseFixtures(array: JSONArray): List<Fixture> {
                 home = home,
                 away = away,
                 kickoff = kickoff,
-                tier = tier,
                 expectedTotal = total,
                 probabilities = probs
             )
@@ -249,6 +244,8 @@ private fun GoalScannerScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedSport by remember { mutableStateOf("all") }
+    var selectedCountry by remember { mutableStateOf("Все страны") }
+    var countryMenuExpanded by remember { mutableStateOf(false) }
     var onlyHigh by remember { mutableStateOf(false) }
     var fixtures by remember { mutableStateOf(emptyList<Fixture>()) }
     var loading by remember { mutableStateOf(false) }
@@ -299,12 +296,18 @@ private fun GoalScannerScreen() {
             f.id to HistoryEngine.analyze(f.sport, f.league, f.home, f.away, history)
         }
     }
+    val countries = remember(fixtures) {
+        listOf("Все страны") + fixtures.map { it.country }.filter { it.isNotBlank() }
+            .distinct().sortedBy { it.lowercase() }
+    }
     val visible = fixtures.filter {
         (selectedSport == "all" || it.sport == selectedSport) &&
+            (selectedCountry == "Все страны" || it.country == selectedCountry) &&
             (!onlyHigh || (analyses[it.id]?.mainProbability ?: 0) >= 70)
     }
     val highCount = fixtures.count {
         (selectedSport == "all" || it.sport == selectedSport) &&
+            (selectedCountry == "Все страны" || it.country == selectedCountry) &&
             (analyses[it.id]?.mainProbability ?: 0) >= 70
     }
 
@@ -328,7 +331,21 @@ private fun GoalScannerScreen() {
                 SportChip("Баскет.", "basketball", selectedSport, Modifier.weight(1f)) { selectedSport = it }
                 SportChip("Гандбол", "handball", selectedSport, Modifier.weight(1f)) { selectedSport = it }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+            Box {
+                OutlinedButton(onClick = { countryMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(selectedCountry, color = Color.White)
+                }
+                DropdownMenu(expanded = countryMenuExpanded, onDismissRequest = { countryMenuExpanded = false }) {
+                    countries.forEach { country ->
+                        DropdownMenuItem(text = { Text(country) }, onClick = {
+                            selectedCountry = country
+                            countryMenuExpanded = false
+                        })
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Metric("Матчей", visible.size.toString(), Modifier.weight(1f))
@@ -422,7 +439,7 @@ private fun MatchCard(fixture: Fixture, analysis: HistoryAnalysis?) {
             }
             Spacer(Modifier.height(5.dp))
             Text(fixture.home + "  —  " + fixture.away, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(fixture.league + "  •  " + localKickoff(fixture.kickoff) + "  •  вес лиги " + fixture.tier,
+            Text(fixture.league + "  •  " + localKickoff(fixture.kickoff),
                 color = Muted, fontSize = 10.sp)
             Spacer(Modifier.height(8.dp))
             if (analysis == null) {
