@@ -208,10 +208,12 @@ private suspend fun loadFixtures(context: Context): Pair<List<Fixture>, Boolean>
             val date = start.plusDays(day.toLong()).format(DateTimeFormatter.ISO_LOCAL_DATE)
             val url = API + "?sport=all&date=" + date + "&status=prematch&limit=250"
             val request = Request.Builder().url(url).header("User-Agent", "GOAL-SCANNER-OVER/2.0").build()
-            val payload = withContext(Dispatchers.IO) {
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) throw IllegalStateException("HTTP " + response.code)
-                    JSONObject(response.body?.string() ?: "{}")
+            val payload = ApiRequestGate.run {
+                withContext(Dispatchers.IO) {
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) throw IllegalStateException("HTTP " + response.code)
+                        JSONObject(response.body?.string() ?: "{}")
+                    }
                 }
             }
             val rows = payload.optJSONArray("matches") ?: payload.optJSONArray("events") ?: JSONArray()
