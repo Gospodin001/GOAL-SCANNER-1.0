@@ -197,27 +197,34 @@ private fun parseFixtures(array: JSONArray): List<Fixture> {
     return result.distinctBy { it.id }.sortedBy { it.kickoff }
 }
 
-private suspend fun loadFixtures(context: Context): Pair<List<Fixture>, Boolean> {
+private suspend fun loadFixtures(context: Context, progress: (Int, Int) -> Unit): Pair<List<Fixture>, Boolean> {
     val client = OkHttpClient.Builder().callTimeout(java.time.Duration.ofSeconds(20)).build()
     val combined = JSONArray()
     val start = LocalDate.now(ZoneId.of("America/New_York"))
+    val sports = listOf("soccer", "hockey", "basketball", "handball")
+    val totalRequests = 4 * sports.size
+    var completedRequests = 0
     try {
         for (day in 0..3) {
             val date = start.plusDays(day.toLong()).format(DateTimeFormatter.ISO_LOCAL_DATE)
-            val url = API + "?sport=all&date=" + date + "&status=prematch&limit=250"
-            val request = Request.Builder().url(url).header("User-Agent", "GOAL-SCANNER-OVER/2.0").build()
-            val payload = ApiRequestGate.run {
-                withContext(Dispatchers.IO) {
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw IllegalStateException("HTTP " + response.code)
-                        JSONObject(response.body?.string() ?: "{}")
+            for (sport in sports) {
+                val url = API + "?sport=" + sport + "&date=" + date + "&status=prematch&limit=250"
+                val request = Request.Builder().url(url).header("User-Agent", "GOAL-SCANNER-OVER/2.1").build()
+                val payload = ApiRequestGate.run {
+                    withContext(Dispatchers.IO) {
+                        client.newCall(request).execute().use { response ->
+                            if (!response.isSuccessful) throw IllegalStateException("HTTP " + response.code)
+                            JSONObject(response.body?.string() ?: "{}")
+                        }
                     }
                 }
-            }
-            val rows = payload.optJSONArray("matches") ?: payload.optJSONArray("events") ?: JSONArray()
-            for (i in 0 until rows.length()) {
-                val event = rows.optJSONObject(i) ?: continue
-                combined.put(event)
+                val rows = payload.optJSONArray("matches") ?: payload.optJSONArray("events") ?: JSONArray()
+                for (i in 0 until rows.length()) {
+                    val event = rows.optJSONObject(i) ?: continue
+                    combined.put(event)
+                }
+                completedRequests++
+                progress(completedRequests, totalRequests)
             }
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -261,9 +268,11 @@ private fun GoalScannerScreen() {
 
     val runScan: suspend () -> Unit = {
         loading = true
-        message = "Сканируем сегодня и следующие 3 дня. Источник ограничивает частоту запросов."
+        message = "Сканируем 4 вида спорта за 4 дня. Соблюдаем лимит источника."
         try {
-            val result = loadFixtures(context)
+            val result = loadFixtures(context) { done, total ->
+                message = "Сканирование: $done/$total запросов по видам спорта и датам."
+            }
             fixtures = result.first
             stale = result.second
             lastUpdated = if (stale) {
@@ -289,9 +298,9 @@ private fun GoalScannerScreen() {
             var completedDays = 0
             history = HistoryEngine.sync(context) { done, total ->
                 completedDays = done
-                historyProgress = "История: $done/$total дней"
+                historyProgress = "История: $done/$total запросов"
             }
-            historyProgress = "История: $completedDays/30 дней • ${history.size} матчей"
+            historyProgress = "История: $completedDays/120 запросов • ${history.size} матчей"
         }
     }
 
