@@ -154,10 +154,22 @@ private fun isAdultCompetition(event: JSONObject, league: String, home: String, 
     return blocked.none { text.contains(it) }
 }
 
+private fun localKickoff(value: String): String {
+    return try {
+        val instant = java.time.Instant.parse(value)
+        java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm")
+            .withZone(ZoneId.systemDefault()).format(instant)
+    } catch (_: Exception) {
+        value.replace("T", " ").take(16)
+    }
+}
+
 private fun parseFixtures(array: JSONArray): List<Fixture> {
     val result = mutableListOf<Fixture>()
     for (i in 0 until array.length()) {
         val e = array.optJSONObject(i) ?: continue
+        val status = e.optString("status", "")
+        if (status.isNotBlank() && status != "prematch") continue
         val sport = sportKey(e) ?: continue
         val home = teamName(e, "home_team", "home_name").trim()
         val away = teamName(e, "away_team", "away_name").trim()
@@ -389,7 +401,7 @@ private fun MatchCard(fixture: Fixture) {
             }
             Spacer(Modifier.height(5.dp))
             Text(fixture.home + "  —  " + fixture.away, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(fixture.league + "  •  " + fixture.kickoff.replace("T", " ").take(16) + " UTC  •  вес лиги " + fixture.tier,
+            Text(fixture.league + "  •  " + localKickoff(fixture.kickoff) + "  •  вес лиги " + fixture.tier,
                 color = Muted, fontSize = 10.sp)
             Spacer(Modifier.height(8.dp))
             if (fixture.expectedTotal == null || fixture.probabilities.isEmpty()) {
