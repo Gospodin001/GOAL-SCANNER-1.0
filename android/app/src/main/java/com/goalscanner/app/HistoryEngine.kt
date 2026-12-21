@@ -35,13 +35,15 @@ internal data class HistoryAnalysis(
 internal object ApiRequestGate {
     private val mutex = Mutex()
     private var lastRequestAt = 0L
-    suspend fun <T> run(block: suspend () -> T): T = mutex.withLock {
-        val wait = 5100L - (System.currentTimeMillis() - lastRequestAt)
-        if (lastRequestAt > 0L && wait > 0L) delay(wait)
+    suspend fun <T> run(block: suspend () -> T): T {
+        mutex.lock()
         try {
-            block()
+            val wait = 5100L - (System.currentTimeMillis() - lastRequestAt)
+            if (lastRequestAt > 0L && wait > 0L) delay(wait)
+            return block()
         } finally {
             lastRequestAt = System.currentTimeMillis()
+            mutex.unlock()
         }
     }
 }
