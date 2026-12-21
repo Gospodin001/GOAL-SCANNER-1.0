@@ -60,14 +60,14 @@ private data class Fixture(
 private fun mainLine(sport: String): Double = when (sport) {
     "football" -> 2.5
     "hockey" -> 5.5
-    "basketball" -> 159.5
+    "basketball" -> 219.5
     else -> 55.5
 }
 
 private fun lines(sport: String): List<Double> = when (sport) {
     "football" -> listOf(1.5, 2.5, 3.5, 4.5, 5.5)
     "hockey" -> listOf(3.5, 4.5, 5.5, 6.5, 7.5)
-    "basketball" -> listOf(139.5, 149.5, 159.5, 169.5, 179.5)
+    "basketball" -> listOf(199.5, 209.5, 219.5, 229.5, 239.5)
     else -> listOf(45.5, 50.5, 55.5, 60.5, 65.5)
 }
 
